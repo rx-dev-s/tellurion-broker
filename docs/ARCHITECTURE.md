@@ -285,12 +285,25 @@ type HealthChecker interface {
 
 ## 10. v2.0 目标增量（目标，非现状）
 
-> 本节只记**本仓在 v2.0 中会多做什么**，是目标而非现状；现行行为以上文与三份契约为准。v2.0 的唯一目标真相在 `tellurion-docs:docs/design/v2-0-target-architecture.md`，本仓不复制其正文；施工只认 `tellurion:docs/TASKS.md` 的工单，所需 ADR 未 `Accepted` 前不得当成已批准，未触发不建设。（2026-11-30 增补）
+> 本节只记**本仓在 v2.0 中会多做什么**，是目标而非现状；现行行为以上文与三份契约为准。v2.0 的唯一目标真相在 `tellurion-docs:docs/design/v2-0-target-architecture.md`，本仓不复制其正文；施工只认 `tellurion:docs/TASKS.md` 的工单，所需 ADR 未 `Accepted` 前不得当成已批准，未触发不建设。（2026-11-30 首增；2026-12-01 下推补齐「位置 / 契约边界 / 依赖方向 / 验收指向」四要素）
 
+- **位置（v2 目标）**：通道网关（同一个 port 的两个实现）。v2 目标**没有本仓增量**；本仓只在他仓落点的点上做**通道边界腿**：`I-V17.P4` 的落点在本仓（对账复用 + 差异出口闸），`I-V17.P1` 的「只回传 `arrival_price`」与 `I-V36.P5` 的「无 ACK 不得视为成交」是配套腿，主体（账本 / ACK 语义）都在 core。
 - **本仓增量**：**无 v2.0 目标增量**；继续维持 Mock 边界。
 - **2026-12-01 订正（v2.0 W3 派单）**：`tellurion-docs` 实现设计 §1/§3 对本仓只分配 `I-V17.P4`（对账复用 + 差异出口闸，已落 `internal/reconcile/gate.go`）与 `I-V17.P1` 的「只回传 `arrival_price`」。**执行账本持久化不做**：ADR-048 D4/D5 已裁定唯一权威归 core `pkg/ledger`，本仓建镜像即双主（`db-schema.md` §1/§4/§5）。**同日追加派单**：`I-V36.P5` 的 **broker 腿**（通道边界「无 ACK 不得视为成交」门禁，见下条；ACK 主体仍归 core）。除此之外仍无 v2.0 目标增量。
 - **2026-12-01 施工完成（`BROKER-V17-LIMIT-PRICE-AVGFILL-TRISTATE`）**：pin 升 `tellurion-contracts v0.17.0`（AD-1 / AD-2，`OrderRequest.LimitPrice` 与 `OrderState.AvgFillPrice` 改 `*float64`）。判据**只有一份**：契约 `OrderRequest.Validate` / `OrderState.Validate`；`Mock.validate` 只把拒绝**归因**成两个可区分的 400（`limit_price_required` / `limit_price_not_allowed`），`wireStatus` 由 12 码扩到 14 码。`AvgFillPrice` 只在成交时写指针，未成交一律 nil（不再恒发 `0`）。`Fingerprint` **编码不变**（缺价归一成 `0`）：指纹是持久化判据，指针化不得让升级前的占位被判成「不同载荷」。
 - **2026-12-01 施工完成（`BROKER-V17-ARRIVAL-PRICE-PASSTHROUGH`）**：pin 升 `tellurion-contracts v0.12.0`（`OrderRequest` / `OrderState` 各带可选 `ArrivalPrice *float64`），本仓只做透传——`Mock.execute` 把调用方捕获值抄进 `OrderState`（拒单状态同样回带），未捕获保持 nil（不写键、不填 0、不拿成交价顶替），`Mock.validate` 对显式 `0` / 负数 / `NaN` / `±Inf` 报 `invalid_order`（未发送、未占幂等位）。`Fingerprint` **不含**该字段（持久化判据，见 `api-schema.md` §1.5.2 注）。**回带 ≠ 落账**：账本形状与消费仍归 core `pkg/ledger`。
 - **2026-12-01 施工完成（`I-V36.P5` broker 腿 / `E-V36-2`）**：通道边界补「无 ACK 不得视为成交」门禁——`MockOptions.NoAck` 注入回执丢失（超时 / 丢包 / 发送后断连），`PlaceOrder` 返回 `nil + unknown_state`（不回 `accepted` / `filled`），映射只留占位；重放与重复查单都不推进成成交，未确认与已知失败仍是两个 code。**ACK 语义主体不在本仓**：`I-V36.P5` 的落点是 core `pkg/ledger/ack.go`（订单/持仓落账确认，不复用 `broker.order_acks`），按设计挂起（见 `TASKS.md` §二）。
+- **对外契约边界**：`contracts/broker` 的 port 与订单 / 回执形状；本仓**不建账本**——ADR-048 D4/D5 已裁唯一权威归 core `pkg/ledger`，本仓建镜像即双主（`db-schema.md` §1/§4/§5）。v2 目标不新增表、不新增成交真相、不持有本地交易状态。
+- **依赖方向**：上游 `contracts` + `kit`（当前 pin 版本以 `go.mod` 为准）；被 core 以**进程内 port** 调用；下游是券商柜台（今日 `Mock` 可用，`XTPTrader` 是 fail-closed 骨架）。v2 不改变这个方向。
+- **验收判据指向**：本仓**落点**判据只有 `E-V17-3`（对账复用 + 差异出口闸）；配套腿 `E-V17-1`（只回传 `arrival_price`，不回带 0、不拿成交价顶替）与 `E-V36-2`（无 ACK 不视为成交）的主体在 core，本仓**不得单独声称通过**。逐条见 §10.1。
 - **门禁关联**：真钱重开**不在 P0–P2 前置**；受 [`adr/0003`](adr/0003-真钱通道暂不实施与重开条件.md) 约束（P1~P5 同时取证 + 另立 X6c 工单 + 另立真钱形态 ADR）。
 - **不变边界**：网关不做风控、不改订单内容（除柜台最小单位换算）、不做本地交易真相；Mock 全绿 ≠ 实盘就绪。
+
+### 10.1 本仓承担的 `V-` 与验收判据指向（指针，2026-12-01 下推）
+
+> 只列 **ID 与落点**，不复述判据正文：判据原文 / 失败条件 / 命令以 `tellurion-docs:docs/design/v2-0-implementation-design.md` §3 为准，落地状态以 `tellurion-docs:docs/design/v2-0-landing-rate.md` 为准。`E-` 取自该点 `验收` 列与 §3 矩阵 `绑定 I-` 列的并集。
+
+| V | 本仓 `I-` 点 | 验收 `E-` |
+|---|---|---|
+| V-17 | I-V17.P4（落点在本仓） | E-V17-3 |
+| V-17 / V-36（配套腿，主体在 core） | I-V17.P1 的回传腿、I-V36.P5 的通道腿 | E-V17-1、E-V36-2（本仓不单独声称通过） |
