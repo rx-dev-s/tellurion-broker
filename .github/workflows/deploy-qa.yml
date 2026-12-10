@@ -1,0 +1,53 @@
+name: Build & Deploy to QA
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+env:
+  APP_NAME: tellurion-broker
+  REGISTRY: 127.0.0.1:5000
+
+jobs:
+  build-and-deploy:
+    runs-on: self-hosted
+    steps:
+      - name: Checkout Application Code
+        uses: actions/checkout@v4
+
+      - name: Build Image and Push to Local Registry
+        id: build
+        run: |
+          set -euo pipefail
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          IMAGE="$REGISTRY/qa/$APP_NAME:$SHORT_SHA"
+          # Containers cannot resolve the host's 127.0.0.53 stub resolver, so build on the host network.
+          docker build --network host -f Dockerfile -t "$IMAGE" .
+          docker push "$IMAGE"
+          docker rmi "$IMAGE" || true
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout GitOps Repository
+        uses: actions/checkout@v4
+        with:
+          repository: rx-dev-s/k8s-gitops
+          token: ${{ secrets.GITOPS_PAT }}
+          path: gitops
+
+      - name: Pin Image in Manifests
+        run: |
+          set -euo pipefail
+          cd gitops
+          for f in apps/broker/workload.yaml; do
+            sed -i "s|image: $REGISTRY/qa/$APP_NAME:.*|image: ${{ steps.build.outputs.image }}|" "$f"
+          done
+          git config user.name "qa-bot"
+          git config user.email "qa-bot@users.noreply.github.com"
+          git add apps/broker/workload.yaml
+          if git diff --cached --quiet; then
+            echo "manifest already pinned to ${{ steps.build.outputs.image }}"
+            exit 0
+          fi
+          git commit -m "chore(qa): deploy $APP_NAME ${{ steps.build.outputs.image }}"
+          git push
