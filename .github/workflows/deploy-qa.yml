@@ -11,7 +11,7 @@ env:
 
 jobs:
   build-and-deploy:
-    runs-on: self-hosted
+    runs-on: [self-hosted, ruoxi-mbp-15]
     steps:
       - name: Checkout Application Code
         uses: actions/checkout@v4
