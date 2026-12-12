@@ -24,8 +24,8 @@ truth:
   tasks: docs/TASKS.md
 
 status: evergreen
-last-verified: 2026-11-11
-verified-by: 2026-11-11 实读 README / AGENTS / ARCHITECTURE / api-schema / db-schema / dataflow / runbook / go.mod / deploy/compose.yaml；端口、端点数量、表数量未写入
+last-verified: 2026-12-12
+verified-by: 2026-12-12 按 13 仓口径复核：实读本卡正文（Mock 可用、XTP 未接通、装配闸 fail-closed），机器校验 frontmatter / truth 路径 / 仓名 / 边互认 / requires 与工作区 go.mod；未发现漂移；端口、端点数量、表数量未写入
 ---
 
 # 服务卡：tellurion-broker
