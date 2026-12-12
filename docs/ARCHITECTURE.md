@@ -239,7 +239,7 @@ type HealthChecker interface {
 | `ackstore/pg.go`（施工 ③） | `AckStore` 的 PG 实现：原子 `Reserve`（`INSERT ... ON CONFLICT DO NOTHING RETURNING`）、`SaveAck`（只更新已占位行）、`Load`、`Durable=true`、`Migrate` |
 | `ackstore/retention.go`（G2） | 保留期清理（裁决 ⑨）：`DefaultRetention=90 天（暂定）`、`MaxCleanupBatch=5000`、只删 `ack IS NOT NULL` 且超期的行（未回执行永不清）；`cmd/brokergateway` 在给了 `BROKER_DATABASE_DSN` 时启动进程内 24h 周期任务 |
 | `reconcile/reconcile.go`（施工 ②） | 快照口径对账纯函数：两侧共用 `AccountSnapshot`（F6），七类差异 × 三级严重度，容差沿用 core 迁出口径（现金 0.01 / 数量 0 / 市值 0.5% 仅数量相符时比 / 费用 0.01 / 时间漂移 60s），nil / 账户不符 / 重复标的 fail-loud，固定发射顺序，零差异返回空非 nil |
-| `reconcile/gate.go`（v2.0 `I-V17.P4`，2026-12-01） | 差异的出口闸（ADR-048 D4）：`GateForTCA` 先做**分类完整性**校验（`kind`/`severity` 不在词表 → `ErrDiscrepancyUnclassified`，整批拒绝），再给发布结论（存在未处置 critical，或严格口径下的 warning → `Publishable=false`；零值策略 = 严格口径，`AllowWarnings` 须显式打开）。纯函数，输出 `Counts`（按词表序）+ `Blocking`（输入序） |
+| `reconcile/gate.go`（v2.0 `I-V17.P4`，2026-12-01） | 差异的出口闸（ADR-048 D4）：`GateForTCA` 先做**分类完整性**校验（`kind`/`severity` 不在词表 → `ErrDiscrepancyUnclassified`，整批拒绝），再给发布结论（存在未处置 critical，或严格口径下的 warning → `Publishable=false`；零值策略 = 严格口径，`AllowWarnings` 须显式打开）。纯函数，输出 `Counts`（按词表序）+ `Blocking`（输入序）。**⚠️ 未接线（E2，2026-12-12）：当前无生产调用方，不得当作发布闸已生效的证据** |
 | `lot/sizing.go`（施工 ④） | 申报数量纯函数（R5）：`Size`（目标权重 × 资金 / 持仓 ÷ 价格 → **向下取整**到申报单位；涨跌停带、超可用数量、超资金、0 手各自拒单）+ `ValidateQuantity`（显式数量的申报单位校验）；无 I/O、无时钟、无全局状态 |
 
 **能跑 vs 只是接口就位**

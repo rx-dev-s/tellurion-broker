@@ -76,6 +76,11 @@ type GateDecision struct {
 
 // GateForTCA 校验差异分类并给出 TCA 发布结论。
 //
+// ⚠️ 未接线（E2 裁决，2026-12-12）：本仓当前**没有任何生产调用方**——TCA 报告
+// 的发布链路尚未调用它。本函数与其单测只证明「判据本身正确」，**不得**作为
+// 「TCA 发布闸已生效」的关闭证据。接线点与重开条件见本仓 `docs/TASKS.md`
+// 的 E2 条目；`docs/dataflow.md` 已按同一裁决标注「未接线」。
+//
 // 校验失败返回 `ErrDiscrepancyUnclassified`（包装具体位置），此时也返回零值
 // `GateDecision` —— 分类不全时**不允许**调用方拿 `Publishable` 兜底。
 func GateForTCA(diffs []Discrepancy, policy GatePolicy) (GateDecision, error) {
