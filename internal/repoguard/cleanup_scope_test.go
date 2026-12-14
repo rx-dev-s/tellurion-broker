@@ -28,7 +28,6 @@ type cleanupExemption struct {
 	truncate       bool
 	dropTable      bool
 	disableTrigger bool
-	reason         string
 }
 
 var unscopedCleanupExemptions = map[string]cleanupExemption{}
