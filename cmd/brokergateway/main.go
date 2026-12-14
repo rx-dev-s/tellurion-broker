@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	kitotel "github.com/ruoxizhnya/tellurion-kit/otel"
 
 	"tellurion-broker/internal/ackstore"
 	"tellurion-broker/internal/gateway"
@@ -43,6 +44,14 @@ func main() {
 	cash := flag.Float64("cash", 100_000_000, "initial mock cash")
 	mockPrices := flag.String("mock-prices", "", "mock reference prices, e.g. 000001=12.5,600000=8.2 (empty = market orders stay accepted)")
 	flag.Parse()
+
+	// ADR-054 D5：追踪初始化。没有 OTEL_EXPORTER_OTLP_ENDPOINT 时是 no-op
+	// （不导出但装 propagator，traceparent 在这一跳不断）；失败只降级为无追踪。
+	shutdownTracing, traceErr := kitotel.Init(context.Background(), kitotel.ConfigFromEnv("broker-service"))
+	if traceErr != nil {
+		log.Printf("brokergateway: tracing disabled (init failed): %v", traceErr)
+	}
+	defer func() { _ = shutdownTracing(context.Background()) }()
 
 	prices, err := parseMockPrices(*mockPrices)
 	if err != nil {
@@ -73,6 +82,46 @@ func main() {
 		Prices:    prices,
 	})
 
+	// 版本化订单 HTTP 面（G1）：写侧要求 BROKER_SERVICE_TOKEN，未设即关闭写面。
+	writeToken := os.Getenv("BROKER_SERVICE_TOKEN")
+	if writeToken == "" {
+		log.Printf("brokergateway: BROKER_SERVICE_TOKEN not set; write endpoints are disabled")
+	}
+
+	srv := &http.Server{
+		Addr: *addr,
+		// ADR-054 D5：追踪包在最外层 —— /healthz、/version 与订单面都要有 span。
+		Handler:           newHandler(mock, writeToken),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutdownCtx)
+	}()
+
+	log.Printf("brokergateway: listening on %s (mock account=%s, order API = /api/broker)", *addr, *accountID)
+	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		log.Fatalf("brokergateway: listen: %v", err)
+	}
+}
+
+// newHandler 是进程对外的 handler：追踪在最外层，路由在内。
+//
+// 单独成函数（而不是在 main 里就地包一层）是为了让「主链路真的装了追踪」
+// 可被测试钉住 —— 测试调用的必须是生产同一条装配路径。
+func newHandler(mock *gateway.Mock, writeToken string) http.Handler {
+	return kitotel.Handler("broker-service")(newRouter(mock, writeToken))
+}
+
+// newRouter 组装网关的 HTTP 面：`/healthz`（唯一探针）、`/version`（通道标识）
+// 与 `/api/broker/` 订单面。
+//
+// 单独成函数是为了让「接线本身」可被测试（`main_test.go` 的追踪判据），
+// 而不是只能靠起进程看。
+func newRouter(mock *gateway.Mock, writeToken string) *http.ServeMux {
 	const (
 		healthzPath = "/healthz"
 		versionPath = "/version"
@@ -103,8 +152,6 @@ func main() {
 		})
 	})
 
-	// 版本化订单 HTTP 面（G1）：写侧要求 BROKER_SERVICE_TOKEN，未设即关闭写面。
-	writeToken := os.Getenv("BROKER_SERVICE_TOKEN")
 	api := httpapi.New(httpapi.Config{
 		Gateway:    mock,
 		Settlement: mock,
@@ -112,27 +159,7 @@ func main() {
 		WriteToken: writeToken,
 	})
 	mux.Handle("/api/broker/", api.Handler())
-	if writeToken == "" {
-		log.Printf("brokergateway: BROKER_SERVICE_TOKEN not set; write endpoints are disabled")
-	}
-
-	srv := &http.Server{
-		Addr:              *addr,
-		Handler:           mux,
-		ReadHeaderTimeout: 5 * time.Second,
-	}
-
-	go func() {
-		<-ctx.Done()
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = srv.Shutdown(shutdownCtx)
-	}()
-
-	log.Printf("brokergateway: listening on %s (mock account=%s, order API = /api/broker)", *addr, *accountID)
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		log.Fatalf("brokergateway: listen: %v", err)
-	}
+	return mux
 }
 
 // parseMockPrices 解析 `-mock-prices` 的 `SYM=PX,SYM=PX` 形式。
