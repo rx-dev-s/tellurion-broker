@@ -8,6 +8,7 @@ completed-2026-12-01: `BROKER-V17-ARRIVAL-PRICE-PASSTHROUGH` ✅ —— 该能�
 completed-2026-11-13: `BROKER-CI-GATES` ✅（提交见 `git log --grep BROKER-CI-GATES`；实测库侧 9 条 SKIP→PASS、覆盖率 78.0% → 门 73%），原文与施工记录在 `docs/archive/tasks-archive-2026-11.md`
 completed-2026-12-01: v2.0 `I-V36.P5`（**broker 腿**）✅ —— 「无 ACK 不得视为成交」门禁：`MockOptions.NoAck` 注入回执丢失（超时/丢包/发送后断连），`PlaceOrder` 回 `nil + unknown_state`（不回 `accepted`/`filled`），重放与重复查单都不推进成成交；证据 `reports/v2/COVERAGE.d/E-V36-2-broker-ack.md`，原文与施工记录在 `docs/archive/tasks-archive-2026-12.md`。**`E-V36-2` 整体仍未通过**：ACK 语义主体 = core `pkg/ledger/ack.go`，不给本仓发牌（见 §二）
 completed-2026-12-04: 跨仓待核项 `TC-01`（pin 记录方向相反，被读成 v0.17.0 → v0.12.0 降级）✅ —— 仅文档订正：`docs/ARCHITECTURE.md` §10 两条 `tellurion-contracts` pin 记录改为「该能力引入于 v0.12.0（当日 pin 由 v0.11.0 升至 v0.12.0）→ 当前 pin v0.17.0」单调不减，与 `go.mod` / `go.sum` 实测一致（`8de724e` = v0.12.0 → `fe0375e` = v0.17.0）；验收 `go list -m github.com/ruoxizhnya/tellurion-contracts` = v0.17.0、`git grep -n 'pin 升.*v0\.12\.0' -- docs/ARCHITECTURE.md` 零命中；未改代码，可据此在 docs 仓销 TC-01
+completed-2026-12-15: `CORE-V2-GATES-UNWIRED`（broker 腿）✅ —— `reconcile.GateForTCA`（`I-V17.P4` 出口闸）从「无生产调用方」接进真实请求路径：新增 `POST /api/broker/reconcile`（`internal/httpapi.handleReconcile`）——两侧快照先 `Reconcile` 再出口闸，或直接交外部 `discrepancies`；未分类 → `400 discrepancy_unclassified`，未处置 critical/warning → `200` 但 `decision.publishable=false`。判据 `TestReconcileEndpoint_*`；破坏验证：摘掉 `GateForTCA` 调用 ⇒「critical 拦发布」用例变红。文档同步 `api-schema.md` §1.5.1 + `dataflow.md` §2 第 13 条。提交见 `git log --grep CORE-V2-GATES-UNWIRED`
 ---
 
 # TASKS — tellurion-broker 未完成项

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"tellurion-broker/internal/gateway"
+	"tellurion-broker/internal/reconcile"
 )
 
 // rateLimitedRetryAfter 是 429 `rate_limited` 的 `Retry-After` 值。
@@ -77,6 +78,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/broker/accounts/{accountID}/fills", s.handleFills)
 	mux.HandleFunc("GET /api/broker/accounts/{accountID}/settlement", s.handleSettlement)
 	mux.HandleFunc("POST /api/broker/emergency-flatten", s.requireToken(s.handleEmergencyFlatten))
+	// 对账出口闸（I-V17.P4）：本仓唯一的对账差异判定出口。读侧、无鉴权
+	// （与持仓/账户/对账快照同档：只读、不持状态、不写表）。
+	mux.HandleFunc("POST /api/broker/reconcile", s.handleReconcile)
 	return mux
 }
 
@@ -196,6 +200,76 @@ func (s *Server) handleEmergencyFlatten(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+// reconcileRequest 是 `POST /api/broker/reconcile` 的请求体。
+//
+// 两个来源二选一：
+//   - `local` + `broker`：本仓跑 `reconcile.Reconcile` 得到差异（数据面快照口径）；
+//   - `discrepancies`：直接交给出口闸（账本侧回传 / 旧版本报文 / 手搓报告）。
+//     **空分类的外部差异只能走这条路**——`Reconcile` 自己的输出永远带分类。
+//
+// `allow_warnings` 缺省为 false（严格口径：critical 与 warning 都拦），显式打开
+// 才放宽 warning。契约见 `internal/reconcile/gate.go`。
+type reconcileRequest struct {
+	Local         *gateway.AccountSnapshot `json:"local,omitempty"`
+	Broker        *gateway.AccountSnapshot `json:"broker,omitempty"`
+	Discrepancies []reconcile.Discrepancy  `json:"discrepancies,omitempty"`
+	AllowWarnings bool                     `json:"allow_warnings,omitempty"`
+}
+
+// reconcileResponse 是对账出口结论：差异全列 + TCA 发布判定。
+//
+// `decision.publishable=false` 表示差异未处置完、禁止发布 TCA（消费方据此阻断）。
+// 本仓只出结论，不写表、不告警（留痕与告警归 risk，X3）。
+type reconcileResponse struct {
+	Discrepancies []reconcile.Discrepancy `json:"discrepancies"`
+	Decision      reconcile.GateDecision  `json:"decision"`
+}
+
+// handleReconcile 是 `POST /api/broker/reconcile`：对账差异 → TCA 发布结论。
+//
+// 这是 `reconcile.GateForTCA` 的生产调用点（I-V17.P4 出口闸）。差异缺
+// `kind`/`severity` → 400 `discrepancy_unclassified`（整批拒绝，不跳过坏条目）；
+// 存在未处置 critical（或严格口径下的 warning）→ 200 但 `decision.publishable=false`。
+func (s *Server) handleReconcile(w http.ResponseWriter, r *http.Request) {
+	var req reconcileRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+
+	var diffs []reconcile.Discrepancy
+	switch {
+	case len(req.Discrepancies) > 0:
+		diffs = req.Discrepancies
+	case req.Local != nil || req.Broker != nil:
+		if req.Local == nil || req.Broker == nil {
+			writeError(w, http.StatusBadRequest, "invalid_request", "both local and broker snapshots are required")
+			return
+		}
+		got, err := reconcile.Reconcile(req.Local, req.Broker, reconcile.DefaultConfig())
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			return
+		}
+		diffs = got
+	default:
+		writeError(w, http.StatusBadRequest, "invalid_request",
+			"provide local+broker snapshots or discrepancies")
+		return
+	}
+
+	decision, err := reconcile.GateForTCA(diffs, reconcile.GatePolicy{AllowWarnings: req.AllowWarnings})
+	if err != nil {
+		if errors.Is(err, reconcile.ErrDiscrepancyUnclassified) {
+			writeError(w, http.StatusBadRequest, "discrepancy_unclassified", err.Error())
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, reconcileResponse{Discrepancies: diffs, Decision: decision})
 }
 
 func decodeJSON(r *http.Request, v any) error {

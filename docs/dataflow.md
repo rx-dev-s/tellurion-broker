@@ -52,7 +52,7 @@ core（订单意图 → RiskPolicy.CheckOrder 已裁决）
 ### 对账（日终）
 12. `QuerySettlement(accountID, asOf)` 取**账户快照**（现金 / 持仓 / 费用）→ 与 core 本地快照 `Reconcile` → 差异进 `risk` 的对账留痕。`Reconcile` 已落 `internal/reconcile`（纯函数，快照口径，F6；差异注入验收在册）——差异**分类与严重度判定**在本仓，**留痕与告警**归 risk（X3，未接）。
 13. **差异出口闸（v2.0 `I-V17.P4`）**：`reconcile.GateForTCA` 是账本→TCA 报告链的最后一道机械判据 —— 差异缺 `kind`/`severity`（含外部回传、旧版本报文）→ `ErrDiscrepancyUnclassified` **整批拒绝**；存在未处置 critical（或严格口径下的 warning）→ `Publishable=false`，禁止发布 TCA。闸只出结论，不写表、不告警。
-    **⚠️ 未接线（E2 裁决，2026-12-12）**：当前**没有任何生产调用方**——TCA 发布链路尚未调用它。该函数与单测只证明判据本身正确，**不得**作为「TCA 发布闸已生效」的关闭证据；接线点见本仓 `docs/TASKS.md` 的 E2 条目。
+    **✅ 已接线（CORE-V2-GATES-UNWIRED，2026-12-15）**：生产调用点 = `POST /api/broker/reconcile`（`internal/httpapi.handleReconcile`）——给两侧快照先 `Reconcile` 再出口闸，或直接交外部 `discrepancies`。判据 `TestReconcileEndpoint_*`（clean 放行 / critical 拦 / warning 默认拦且可显式放宽 / 外部未分类 400 / 输入守卫）；破坏验证：摘掉 `GateForTCA` 调用 ⇒「critical 拦发布」用例变红。消费方（core 账本 / analytics 报告链）仍按 `Publishable` 阻断，不在本仓。
 14. 生产装配今天（core 侧）仍是**自检形态**：local 与 broker 用同一个视图，差异恒为零；真实 broker 侧 `QuerySettlement` 归 X6c 全量——届时本仓的注入差异验收腿是它的验收样板。
 
 ### 熔断与紧急清仓
