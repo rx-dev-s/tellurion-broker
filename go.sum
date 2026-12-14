@@ -92,8 +92,8 @@ github.com/rogpeppe/go-internal v1.10.0 h1:TMyTOH3F/DB16zRVcYyreMH6GnZZrwQVAoYjR
 github.com/rogpeppe/go-internal v1.10.0/go.mod h1:UQnix2H7Ngw/k4C5ijL5+65zddjncjaFoBhdsK/akog=
 github.com/ruoxizhnya/tellurion-contracts v0.17.0 h1:xzHvq6hAzf2lsKP4sHIEN5Nx8a30DEorLIkQHT7xLqg=
 github.com/ruoxizhnya/tellurion-contracts v0.17.0/go.mod h1:F8trdn54YaEx1/gRsDpZ/aLX7XZycyB5o5N2OgOHaSA=
-github.com/ruoxizhnya/tellurion-kit v0.9.0 h1:tc3BGB/K/kRmJNMVV/djRn1TQRrL/QAmMc9DADBufY4=
-github.com/ruoxizhnya/tellurion-kit v0.9.0/go.mod h1:sQbg+nCAc9/D+84RAvPuzUABc1DM+PNY/1y0vXnDnPU=
+github.com/ruoxizhnya/tellurion-kit v0.9.1 h1:tdRHcCCuTMhYYhZSZONYQcqAJuf8OyrgIccVj3o9JRE=
+github.com/ruoxizhnya/tellurion-kit v0.9.1/go.mod h1:00ciFds9razSyKDBSLEwkbVBgLdsewG626Cu6d502aQ=
 github.com/stretchr/objx v0.1.0/go.mod h1:HFkY916IF+rwdDfMAkV7OtwuqBVzrE8GR6GFx+wExME=
 github.com/stretchr/objx v0.4.0/go.mod h1:YvHI0jy2hoMjB+UWwv71VJQ9isScKT/TqJzVSSt89Yw=
 github.com/stretchr/objx v0.5.0/go.mod h1:Yh+to48EsGEfYuaHDzXPcE3xhTkx73EhmCGUpEOglKo=
