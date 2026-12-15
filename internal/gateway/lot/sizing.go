@@ -77,33 +77,9 @@ func (r Result) OK() bool { return r.Reject == "" }
 // （卖出），再向下取整到 LotSize 的整数倍。卖出不得超过可用数量，买入不得超过可用
 // 资金——**拒单而不是静默缩量**，缩量会把尺寸错误藏起来。
 func Size(in Input) Result {
-	if !finite(in.TargetWeight) || in.TargetWeight < 0 {
-		return reject(ReasonInvalidInput, "target weight must be a finite non-negative number, got %v", in.TargetWeight)
-	}
-	if !finite(in.Price) || in.Price <= 0 {
-		return reject(ReasonInvalidInput, "price must be a finite positive number, got %v", in.Price)
-	}
-	if in.LotSize < 0 {
-		return reject(ReasonInvalidInput, "lot size must not be negative, got %d", in.LotSize)
-	}
-	lotSize := in.LotSize
-	if lotSize == 0 {
-		lotSize = DefaultLotSize
-	}
-
-	if !finite(in.LimitUp) || !finite(in.LimitDown) || in.LimitUp < 0 || in.LimitDown < 0 {
-		return reject(ReasonInvalidInput,
-			"price limits must be finite non-negative numbers (0 = not supplied), got up=%v down=%v",
-			in.LimitUp, in.LimitDown)
-	}
-	if in.LimitUp > 0 && in.LimitDown > 0 && in.LimitUp < in.LimitDown {
-		return reject(ReasonInvalidInput, "limit up %v is below limit down %v", in.LimitUp, in.LimitDown)
-	}
-	if in.LimitUp > 0 && in.Price > in.LimitUp {
-		return reject(ReasonPriceAboveLimitUp, "price %v is above limit up %v", in.Price, in.LimitUp)
-	}
-	if in.LimitDown > 0 && in.Price < in.LimitDown {
-		return reject(ReasonPriceBelowLimitDown, "price %v is below limit down %v", in.Price, in.LimitDown)
+	lotSize, rejected := validateSizingInput(in)
+	if !rejected.OK() {
+		return rejected
 	}
 
 	var desired float64
@@ -137,6 +113,42 @@ func Size(in Input) Result {
 		}
 	}
 	return Result{Quantity: quantity, Lots: quantity / lotSize}
+}
+
+// validateSizingInput 校验 Size 的入参并给出生效的申报单位。
+//
+// 顺序是口径的一部分：权重 → 价格 → 申报单位 → 涨跌停带（区间合法 → 涨 → 跌），
+// 先撞上的那条决定拒因。通过时返回的 Result 零值（`Reject` 为空）。
+func validateSizingInput(in Input) (int, Result) {
+	if !finite(in.TargetWeight) || in.TargetWeight < 0 {
+		return 0, reject(ReasonInvalidInput, "target weight must be a finite non-negative number, got %v", in.TargetWeight)
+	}
+	if !finite(in.Price) || in.Price <= 0 {
+		return 0, reject(ReasonInvalidInput, "price must be a finite positive number, got %v", in.Price)
+	}
+	if in.LotSize < 0 {
+		return 0, reject(ReasonInvalidInput, "lot size must not be negative, got %d", in.LotSize)
+	}
+	lotSize := in.LotSize
+	if lotSize == 0 {
+		lotSize = DefaultLotSize
+	}
+
+	if !finite(in.LimitUp) || !finite(in.LimitDown) || in.LimitUp < 0 || in.LimitDown < 0 {
+		return 0, reject(ReasonInvalidInput,
+			"price limits must be finite non-negative numbers (0 = not supplied), got up=%v down=%v",
+			in.LimitUp, in.LimitDown)
+	}
+	if in.LimitUp > 0 && in.LimitDown > 0 && in.LimitUp < in.LimitDown {
+		return 0, reject(ReasonInvalidInput, "limit up %v is below limit down %v", in.LimitUp, in.LimitDown)
+	}
+	if in.LimitUp > 0 && in.Price > in.LimitUp {
+		return 0, reject(ReasonPriceAboveLimitUp, "price %v is above limit up %v", in.Price, in.LimitUp)
+	}
+	if in.LimitDown > 0 && in.Price < in.LimitDown {
+		return 0, reject(ReasonPriceBelowLimitDown, "price %v is below limit down %v", in.Price, in.LimitDown)
+	}
+	return lotSize, Result{}
 }
 
 // ValidateQuantity 校验一个**显式**申报数量是否为正的申报单位整数倍。
