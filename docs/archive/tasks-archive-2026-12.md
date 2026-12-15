@@ -10,6 +10,7 @@
 | `BROKER-V17-ARRIVAL-PRICE-PASSTHROUGH` | 执行账本 `arrival_price` 回传（原 ⛔ 跨仓阻塞） | 2026-12-01 | 见 `git log --grep BROKER-V17-ARRIVAL-PRICE-PASSTHROUGH` | 本文 §1.3；`internal/gateway/arrival_price_test.go`、`internal/httpapi/arrival_price_test.go` |
 | `I-V36.P5`（broker 腿） | 无 ACK 不得视为成交 —— 通道边界门禁（`E-V36-2`） | 2026-12-01 | 见 `git log --grep I-V36-P5` | 本文 §2.3；`internal/gateway/ack_gate_test.go`、`reports/v2/COVERAGE.d/E-V36-2-broker-ack.md` |
 | `BROKER-V17-LIMIT-PRICE-AVGFILL-TRISTATE` | `limit_price` / `avg_fill_price` 指针三态 + 可区分 400（pin `v0.17.0`） | 2026-12-01 | 见 `git log --grep LIMIT-PRICE-AVGFILL` | 本文 §3；`internal/gateway/price_fields_test.go`、`docs/api-schema.md` §1.5.2/§1.5.3/§2 |
+| `X6c-B` | `/version` 的 `channel` 改为由实际装配的通道派生（⏸ **并入 `X6c`**，未实施） | 2026-12-16（并入母条，非完成） | 无（未施工） | 本文 §4；当前有效口径见 `docs/TASKS.md` → `X6c` 的「合并登记 / 归档登记」 |
 
 ---
 
@@ -254,4 +255,25 @@ go test ./... -count=1    cmd/brokergateway ok · internal/ackstore ok · intern
 2. **真实柜台未验证**：`XTPTrader` 仍是 fail-closed 骨架（`X6c` 挂起），柜台是否接受「缺 `limit_price` 的市价单」以及各柜台自己的价格保护语义随 `X6c`。
 3. **限价单在 Mock 里不撮合**：`price = *req.LimitPrice` 这一支只影响 `OrderState` 未来的部分成交路径，当下 Mock 对限价单只停在 `accepted`（不伪造成交），故该行没有行为级用例；它由 validate 保证不会 nil 解引用。
 4. **`FlattenedPosition.AvgFillPrice` 仍是值类型**：契约只把 `OrderState` 的那个改指针（`Sold` 表示已确认成交，必 >0），本仓随之不动；若将来要表达「未确认」应走 `Skipped`，不是把该字段改 nil。
+
+---
+
+## X6c-B · `/version` 的 `channel` 改为由实际装配的通道派生 [P1] ⏸ → 并入 `X6c`（2026-12-16）
+
+### 4.1 归档说明（2026-12-16）
+
+> 本单**不按「完成 ✅」归档，按「并入母条」下线**：`docs/TASKS.md` 活跃层不再单列，`X6c` 的「合并登记 / 归档登记」段是当前有效口径。下方原文（含 2026-12-16 合并记录与六字段）**逐字保留、未删改**；本单从未施工，无 commit、无验收输出，重开条件随 `X6c`。
+
+### 4.2 原文（活跃层下线前，2026-12-16 合并后状态）
+
+> **合并记录（2026-12-16，主任决定）**：本单**并入 `X6c`**（2026-12-16）——`/version.channel` 由实际装配的通道派生是 X6c 真钱通道的准入项，随 X6c 同批完成，不再单列；下方六字段与重开条件原样保留。
+
+- **① 目标**：`/version.channel` 反映**真正装配**的通道，不再是手写常量。
+- **② 上下文**：`cmd/brokergateway/main.go` 的 `/version` 当前返回写死的 `"channel": "mock"`（注释也写死「供 core 启动期核对」）。一旦存在多于一种通道实现或引入配置切换，这个常量就会骗过 core 的启动期核对（core 侧按 `channel` 决定是否接受，见 `tellurion:pkg/brokerhttp/trader.go`）。
+- **③ 要求**：① `channel` 从装配点（实际构造的 `BrokerGateway` 实现）取值，保留单一真相；② 未知通道不得回落到 `mock`；③ 补一条「装配 X ⇒ `/version` 报 X」的用例。
+- **④ 约束与非目标**：不改 `/version` 的其余字段与 core 的核对契约；不新增通道实现。
+- **⑤ 验收**：换装配实现后 `/version.channel` 随之变化；破坏验证 = 改回常量 ⇒ 用例红。
+- **⑥ 边界**：本仓 server 装配；core 侧消费归 `tellurion`（`CORE-BROKER-RUNTIME-RECHECK`）。
+- **重开条件**：随 `X6c`，即 `ODR-077` + `ADR-0005` 的裁决条件（系统全面验证通过 + 主任明确启动）成立，且 P1~P5 取证完成；`X6c` 重开时**必须同批完成**（属 X6c 的准入项，不可单独跳过）。
+
 
