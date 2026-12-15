@@ -593,6 +593,16 @@ func (m *Mock) EmergencyFlatten(ctx context.Context, reason string) (*EmergencyF
 		StartedAt: started,
 		Reason:    reason,
 	}
+	// skip 记录一条「本次没能确认清掉」的持仓：AccountID / Symbol / Quantity 取自
+	// 当前持仓快照，reason 是该条的未确认原因。
+	skip := func(p Position, why string) {
+		result.Skipped = append(result.Skipped, SkippedPosition{
+			AccountID: p.AccountID,
+			Symbol:    p.Symbol,
+			Quantity:  p.Quantity,
+			Reason:    why,
+		})
+	}
 	for _, p := range positions {
 		if p.Quantity <= 0 {
 			continue
@@ -612,54 +622,29 @@ func (m *Mock) EmergencyFlatten(ctx context.Context, reason string) (*EmergencyF
 			if ack != nil && ack.Code != "" {
 				why = ack.Code + ": " + ack.Reason
 			}
-			result.Skipped = append(result.Skipped, SkippedPosition{
-				AccountID: p.AccountID,
-				Symbol:    p.Symbol,
-				Quantity:  p.Quantity,
-				Reason:    why,
-			})
+			skip(p, why)
 			continue
 		}
 		if ack.IdempotentReplay {
 			// 这笔 ID 之前已经下过：那一单不是为**当前**持仓下的，
 			// 不能拿它当"本次清仓成功"的凭据。
-			result.Skipped = append(result.Skipped, SkippedPosition{
-				AccountID: p.AccountID,
-				Symbol:    p.Symbol,
-				Quantity:  p.Quantity,
-				Reason:    "not confirmed: replay of an earlier flatten order",
-			})
+			skip(p, "not confirmed: replay of an earlier flatten order")
 			continue
 		}
 		if ack.Status != OrderFilled {
-			result.Skipped = append(result.Skipped, SkippedPosition{
-				AccountID: p.AccountID,
-				Symbol:    p.Symbol,
-				Quantity:  p.Quantity,
-				Reason:    "not confirmed: status=" + string(ack.Status),
-			})
+			skip(p, "not confirmed: status="+string(ack.Status))
 			continue
 		}
 		state, qerr := m.QueryOrder(ctx, clientOrderID)
 		if qerr != nil {
-			result.Skipped = append(result.Skipped, SkippedPosition{
-				AccountID: p.AccountID,
-				Symbol:    p.Symbol,
-				Quantity:  p.Quantity,
-				Reason:    "not confirmed: " + qerr.Error(),
-			})
+			skip(p, "not confirmed: "+qerr.Error())
 			continue
 		}
 		if state.AvgFillPrice == nil {
 			// 契约 AD-2：`filled` 必须带 >0 的均价。走到这里说明不变量被破
 			// （状态机以外的写入 / 旧记录）。不能拿 0 顶替——那正是「未成交」的形状，
 			// 会把一笔没有成交依据的持仓写成 `sold`；只能记为未确认。
-			result.Skipped = append(result.Skipped, SkippedPosition{
-				AccountID: p.AccountID,
-				Symbol:    p.Symbol,
-				Quantity:  p.Quantity,
-				Reason:    "not confirmed: filled order has no avg_fill_price",
-			})
+			skip(p, "not confirmed: filled order has no avg_fill_price")
 			continue
 		}
 		result.Sold = append(result.Sold, FlattenedPosition{
