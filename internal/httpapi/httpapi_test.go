@@ -33,23 +33,7 @@ func newTestServer(t *testing.T) (*httptest.Server, *gateway.Mock) {
 
 func doJSON(t *testing.T, srv *httptest.Server, method, path, body, token string) (int, []byte) {
 	t.Helper()
-	var r *http.Request
-	var err error
-	if body == "" {
-		r, err = http.NewRequest(method, srv.URL+path, nil)
-	} else {
-		r, err = http.NewRequest(method, srv.URL+path, bytes.NewBufferString(body))
-	}
-	if err != nil {
-		t.Fatalf("new request: %v", err)
-	}
-	if token != "" {
-		r.Header.Set("Authorization", "Bearer "+token)
-	}
-	resp, err := srv.Client().Do(r)
-	if err != nil {
-		t.Fatalf("%s %s: %v", method, path, err)
-	}
+	resp := doResp(t, srv, method, path, body, token)
 	defer resp.Body.Close()
 	var buf bytes.Buffer
 	if _, err := buf.ReadFrom(resp.Body); err != nil {
