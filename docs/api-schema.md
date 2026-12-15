@@ -90,10 +90,13 @@ DTO 形状与逐字段判据见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §9.3；方
 | `GET` | `/api/broker/accounts/{accountID}/fills?since=RFC3339` | 成交（→ `Fill[]`，`since` 可省 = 全量） | 否 |
 | `GET` | `/api/broker/accounts/{accountID}/settlement?as_of=RFC3339` | 对账快照（→ `AccountSnapshot`） | 否 |
 | `POST` | `/api/broker/emergency-flatten` | 紧急清仓（body `{"reason":string}` → `EmergencyFlattenResult`） | 是 |
+| `POST` | `/api/broker/reconcile` | 对账出口闸：`{local?, broker?, discrepancies?, allow_warnings?}` → `{discrepancies[], decision{publishable, counts[], blocking[]}}`（`I-V17.P4`，见 §2.6） | 否 |
+
+> **`POST /api/broker/reconcile`** 是 `reconcile.GateForTCA` 的**生产调用点**（`I-V17.P4`，2026-12-15 接线）：给 `local`+`broker` 快照时本仓先跑 `reconcile.Reconcile` 再出口闸；给 `discrepancies` 时直接把外部差异（账本侧回传 / 旧版本报文）交出口闸。差异缺 `kind`/`severity` → `400 discrepancy_unclassified`（整批拒绝）；存在未处置 critical（或严格口径下的 warning）→ `200` 但 `decision.publishable=false`（消费方据此禁止发布 TCA）。**只出结论，不写表、不告警**（留痕/告警归 risk，X3）。
 
 **鉴权**：写侧要求 `Authorization: Bearer $BROKER_SERVICE_TOKEN`（常量时间比较）。**环境变量未设 = 写侧关闭**（`503 writes_disabled`），不是"不校验"；token 不匹配 = `401 unauthorized`。读侧是本机服务面，**不鉴权**（G4 已收口：就绪只看装配闸，见 §1.6；本仓不引 kit 鉴权适配器，引入读侧鉴权须另立单）。
 > **裁决依据**：写侧静态 token / 读侧只读无鉴权 / 与兄弟仓 kit JWT 体系的分叉是**显式接受的例外**（不是遗漏），见 [`adr/0004-鉴权姿态与静态token分叉.md`](adr/0004-鉴权姿态与静态token分叉.md)；token 轮换步骤（含兼容窗口）见 [`runbook.md`](runbook.md) §2.1。该 ADR 的 dev-only 边界一旦失效（端口外露 / 读侧出现写语义 / 报文新增凭证类字段 / X6c 真钱重开），必须重裁而不是沿用。
-> **部署约束（硬）**：读侧 5 条路由**只读、无鉴权**，只允许绑定回环或服务内网，**不得暴露到公网**（持仓 / 账户 / 成交 / 对账快照对任何能连上端口的人都可见）；写侧的 `BROKER_SERVICE_TOKEN` 保护不了读侧。
+> **部署约束（硬）**：读侧 6 条路由**只读、无鉴权**，只允许绑定回环或服务内网，**不得暴露到公网**（持仓 / 账户 / 成交 / 对账快照 / 对账出口闸对任何能连上端口的人都可见）；写侧的 `BROKER_SERVICE_TOKEN` 保护不了读侧。
 
 **幂等**：键仍是 `(account_id, client_order_id)`，与 port 形态完全一致；重放返回**原回执**且 `idempotent_replay=true`。传输层不另造幂等键。
 

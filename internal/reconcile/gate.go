@@ -76,10 +76,12 @@ type GateDecision struct {
 
 // GateForTCA 校验差异分类并给出 TCA 发布结论。
 //
-// ⚠️ 未接线（E2 裁决，2026-12-12）：本仓当前**没有任何生产调用方**——TCA 报告
-// 的发布链路尚未调用它。本函数与其单测只证明「判据本身正确」，**不得**作为
-// 「TCA 发布闸已生效」的关闭证据。接线点与重开条件见本仓 `docs/TASKS.md`
-// 的 E2 条目；`docs/dataflow.md` 已按同一裁决标注「未接线」。
+// ✅ 已接线（CORE-V2-GATES-UNWIRED，2026-12-15）：生产调用点是
+// `internal/httpapi.handleReconcile`（`POST /api/broker/reconcile`）——给两侧快照
+// 先跑 `Reconcile` 再交本闸，或直接把账本侧回传/旧版本的外部差异交本闸。
+// 判据见 `internal/httpapi/reconcile_test.go`；「差异未分类整批拒绝」的用例仍在
+// `internal/reconcile/gate_test.go`。消费方（core 账本 / analytics 报告链）按
+// `Publishable` 阻断，不在本仓（闸只出结论，不写表、不告警）。
 //
 // 校验失败返回 `ErrDiscrepancyUnclassified`（包装具体位置），此时也返回零值
 // `GateDecision` —— 分类不全时**不允许**调用方拿 `Publishable` 兜底。
